@@ -240,11 +240,10 @@ func rewriteConfig(src []byte, from, to string) ([]byte, error) {
 // inPathElement reports whether b can be part of one element of a module
 // path (golang.org/ref/mod#go-mod-file-ident).
 func inPathElement(b byte) bool {
-	switch {
-	case 'a' <= b && b <= 'z', 'A' <= b && b <= 'Z', '0' <= b && b <= '9':
-		return true
-	}
-	return strings.IndexByte("-._~", b) >= 0
+	return 'a' <= b && b <= 'z' ||
+		'A' <= b && b <= 'Z' ||
+		'0' <= b && b <= '9' ||
+		strings.IndexByte("-._~", b) >= 0
 }
 
 // inModule reports whether the string literal lit, quotes included, holds the
