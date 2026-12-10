@@ -299,12 +299,62 @@ func TestRewriteConfig(t *testing.T) {
 			src:  "# See https://example.com/old/issues/1 and mirror.example.com/old.\n",
 			want: "# See https://example.com/old/issues/1 and mirror.example.com/old.\n",
 		},
+		{
+			name: "the path as the first and the last thing in the file",
+			src:  "example.com/old/internal/database and example.com/old",
+			want: "example.com/new/internal/database and example.com/new",
+		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			got, err := rewriteConfig([]byte(tt.src), "example.com/old", "example.com/new")
 
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, string(got))
+		})
+	}
+}
+
+// The characters on each side of an occurrence decide whether it is this
+// module's path. Those tried here sit at the ends of the ranges a path
+// element may hold, and just outside them.
+func TestRewriteConfig_neighbours(t *testing.T) {
+	const (
+		from, to       = "example.com/old", "example.com/new"
+		elementChars   = "azAZ09-._~"
+		besideElements = "`{@[: \"\n"
+	)
+	for _, tt := range []struct {
+		name        string
+		before      string // each of these is tried just before the path
+		after       string // each of these is tried just after the path
+		wantRewrite bool
+	}{
+		{name: "after a character of a path element", before: elementChars, wantRewrite: false},
+		{name: "after a slash", before: "/", wantRewrite: false},
+		{name: "after any other character", before: besideElements, wantRewrite: true},
+		{name: "before a character of a path element", after: elementChars, wantRewrite: false},
+		{name: "before a slash", after: "/", wantRewrite: true},
+		{name: "before any other character", after: besideElements, wantRewrite: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var cases [][2]string // a source, and the same with the new path
+			for _, c := range tt.before {
+				cases = append(cases, [2]string{string(c) + from, string(c) + to})
+			}
+			for _, c := range tt.after {
+				cases = append(cases, [2]string{from + string(c), to + string(c)})
+			}
+			for _, c := range cases {
+				src, want := c[0], c[0]
+				if tt.wantRewrite {
+					want = c[1]
+				}
+
+				got, err := rewriteConfig([]byte(src), from, to)
+
+				require.NoError(t, err)
+				assert.Equal(t, want, string(got), "rewriteConfig(%q)", src)
+			}
 		})
 	}
 }
