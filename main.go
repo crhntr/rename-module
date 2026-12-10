@@ -11,12 +11,14 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"go/ast"
 	"go/parser"
 	"go/token"
 	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -126,23 +128,27 @@ func rewriteTree(dir, from, to string) ([]file, error) {
 	return rewritten, err
 }
 
-// rewriteGo returns the Go source src with its imports of the module from
-// naming to instead.
+// rewriteGo returns the Go source src with every string literal that holds
+// the module path from, or a path inside that module, holding to in its
+// place. Import paths are such literals; so is a package path a test compares
+// against. Nothing else in src changes.
 func rewriteGo(src []byte, from, to string) ([]byte, error) {
 	fset := token.NewFileSet()
-	parsed, err := parser.ParseFile(fset, "", src, parser.ImportsOnly)
+	parsed, err := parser.ParseFile(fset, "", src, parser.SkipObjectResolution)
 	if err != nil {
 		return nil, err
 	}
-	out := src
-	// Last first, so the offsets of the literals before it still hold.
-	for i := len(parsed.Imports) - 1; i >= 0; i-- {
-		lit := parsed.Imports[i].Path
-		if !inModule(lit.Value, from) {
-			continue
+	var paths []int // offsets in src of each path to replace
+	ast.Inspect(parsed, func(node ast.Node) bool {
+		if lit, ok := node.(*ast.BasicLit); ok && lit.Kind == token.STRING && inModule(lit.Value, from) {
+			paths = append(paths, fset.Position(lit.Pos()).Offset+1)
 		}
-		start := fset.Position(lit.Pos()).Offset + 1
-		out = []byte(string(out[:start]) + to + string(out[start+len(from):]))
+		return true
+	})
+	out := src
+	// Last first, so the offsets before it still hold.
+	for _, start := range slices.Backward(paths) {
+		out = slices.Concat(out[:start], []byte(to), out[start+len(from):])
 	}
 	return out, nil
 }

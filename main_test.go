@@ -103,6 +103,42 @@ import (
 )
 `,
 		},
+		{
+			name: "a string that is the path of one of the module's packages",
+			src: `package p
+
+var (
+	parser = "example.com/old/internal/pdfinfo"
+	root   = ` + "`example.com/old`" + `
+)
+`,
+			want: `package p
+
+var (
+	parser = "example.com/new/internal/pdfinfo"
+	root   = ` + "`example.com/new`" + `
+)
+`,
+		},
+		{
+			name: "a string that only mentions the module",
+			src: `package p
+
+// Package p is part of example.com/old.
+var (
+	link = "https://example.com/old/internal/pdfinfo"
+	note = "see example.com/old"
+)
+`,
+			want: `package p
+
+// Package p is part of example.com/old.
+var (
+	link = "https://example.com/old/internal/pdfinfo"
+	note = "see example.com/old"
+)
+`,
+		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			got, err := rewriteGo([]byte(tt.src), "example.com/old", "example.com/new")
