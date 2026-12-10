@@ -58,6 +58,61 @@ func main() { fmt.Println(greeting.Hello) }
 	})
 }
 
+func TestRewriteGo(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		src  string
+		want string
+	}{
+		{
+			name: "an import of the module's root package",
+			src: `package p
+
+import "example.com/old"
+`,
+			want: `package p
+
+import "example.com/new"
+`,
+		},
+		{
+			name: "a named import",
+			src: `package p
+
+import greeting "example.com/old/internal/greeting"
+`,
+			want: `package p
+
+import greeting "example.com/new/internal/greeting"
+`,
+		},
+		{
+			name: "another module whose path starts the same",
+			src: `package p
+
+import (
+	"example.com/older/pkg"
+	"example.com/old.v2/pkg"
+)
+`,
+			want: `package p
+
+import (
+	"example.com/older/pkg"
+	"example.com/old.v2/pkg"
+)
+`,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := rewriteGo([]byte(tt.src), "example.com/old", "example.com/new")
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, string(got))
+		})
+	}
+}
+
 // writeModule writes files, keyed by slash-separated path, into a new
 // directory and returns it.
 func writeModule(t *testing.T, files map[string]string) string {

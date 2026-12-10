@@ -138,11 +138,19 @@ func rewriteGo(src []byte, from, to string) ([]byte, error) {
 	// Last first, so the offsets of the literals before it still hold.
 	for i := len(parsed.Imports) - 1; i >= 0; i-- {
 		lit := parsed.Imports[i].Path
-		if !strings.HasPrefix(lit.Value[1:], from) {
+		if !inModule(lit.Value, from) {
 			continue
 		}
 		start := fset.Position(lit.Pos()).Offset + 1
 		out = []byte(string(out[:start]) + to + string(out[start+len(from):]))
 	}
 	return out, nil
+}
+
+// inModule reports whether the string literal lit, quotes included, holds the
+// module path or a path inside the module.
+func inModule(lit, module string) bool {
+	quote := lit[:1]
+	rest, ok := strings.CutPrefix(lit[1:], module)
+	return ok && (rest == quote || strings.HasPrefix(rest, "/"))
 }
