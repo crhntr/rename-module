@@ -201,6 +201,42 @@ var (
 	}
 }
 
+func TestRewriteConfig(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		src  string
+		want string
+	}{
+		{
+			name: "an import in sqlc.json",
+			src:  `{"go_type": {"import": "example.com/old/internal/database", "type": "TermsRow"}}`,
+			want: `{"go_type": {"import": "example.com/new/internal/database", "type": "TermsRow"}}`,
+		},
+		{
+			name: "an import of the module's root package",
+			src:  "import: example.com/old\n",
+			want: "import: example.com/new\n",
+		},
+		{
+			name: "another module whose path starts the same",
+			src:  "import: example.com/older/pkg\nimport: example.com/old.v2/pkg\n",
+			want: "import: example.com/older/pkg\nimport: example.com/old.v2/pkg\n",
+		},
+		{
+			name: "a URL",
+			src:  "# See https://example.com/old/issues/1 and mirror.example.com/old.\n",
+			want: "# See https://example.com/old/issues/1 and mirror.example.com/old.\n",
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := rewriteConfig([]byte(tt.src), "example.com/old", "example.com/new")
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, string(got))
+		})
+	}
+}
+
 // writeModule writes files, keyed by slash-separated path, into a new
 // directory and returns it.
 func writeModule(t *testing.T, files map[string]string) string {

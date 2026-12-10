@@ -172,9 +172,41 @@ func rewriteGo(src []byte, from, to string) ([]byte, error) {
 var sqlcConfigNames = []string{"sqlc.yaml", "sqlc.yml", "sqlc.json"}
 
 // rewriteConfig returns the configuration file src with the module path from
-// replaced by to.
+// replaced by to wherever it stands as the start of an import path: not as
+// the tail of a longer path such as a URL, and not as the first part of
+// another module's name.
 func rewriteConfig(src []byte, from, to string) ([]byte, error) {
-	return bytes.ReplaceAll(src, []byte(from), []byte(to)), nil
+	var out []byte
+	copied := 0 // src[:copied] is already in out
+	for searched := 0; ; {
+		i := bytes.Index(src[searched:], []byte(from))
+		if i < 0 {
+			break
+		}
+		start, end := searched+i, searched+i+len(from)
+		searched = end
+		tailOfLonger := start > 0 && (src[start-1] == '/' || inPathElement(src[start-1]))
+		startOfLonger := end < len(src) && inPathElement(src[end])
+		if tailOfLonger || startOfLonger {
+			continue
+		}
+		out = append(append(out, src[copied:start]...), to...)
+		copied = end
+	}
+	if copied == 0 {
+		return src, nil
+	}
+	return append(out, src[copied:]...), nil
+}
+
+// inPathElement reports whether b can be part of one element of a module
+// path (golang.org/ref/mod#go-mod-file-ident).
+func inPathElement(b byte) bool {
+	switch {
+	case 'a' <= b && b <= 'z', 'A' <= b && b <= 'Z', '0' <= b && b <= '9':
+		return true
+	}
+	return strings.IndexByte("-._~", b) >= 0
 }
 
 // inModule reports whether the string literal lit, quotes included, holds the
