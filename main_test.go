@@ -104,6 +104,27 @@ import (
 `,
 		},
 		{
+			name: "imports the new path sorts ahead of",
+			src: `package p
+
+import (
+	"fmt"
+
+	"example.com/nut/shell"
+	"example.com/old/internal/greeting"
+)
+`,
+			want: `package p
+
+import (
+	"fmt"
+
+	"example.com/new/internal/greeting"
+	"example.com/nut/shell"
+)
+`,
+		},
+		{
 			name: "a string that is the path of one of the module's packages",
 			src: `package p
 

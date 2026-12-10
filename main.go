@@ -12,6 +12,7 @@ import (
 	"flag"
 	"fmt"
 	"go/ast"
+	"go/format"
 	"go/parser"
 	"go/token"
 	"io/fs"
@@ -131,7 +132,8 @@ func rewriteTree(dir, from, to string) ([]file, error) {
 // rewriteGo returns the Go source src with every string literal that holds
 // the module path from, or a path inside that module, holding to in its
 // place. Import paths are such literals; so is a package path a test compares
-// against. Nothing else in src changes.
+// against. A file it changes is formatted as gofmt would, which puts its
+// imports back in order.
 func rewriteGo(src []byte, from, to string) ([]byte, error) {
 	fset := token.NewFileSet()
 	parsed, err := parser.ParseFile(fset, "", src, parser.SkipObjectResolution)
@@ -145,12 +147,15 @@ func rewriteGo(src []byte, from, to string) ([]byte, error) {
 		}
 		return true
 	})
+	if len(paths) == 0 {
+		return src, nil
+	}
 	out := src
 	// Last first, so the offsets before it still hold.
 	for _, start := range slices.Backward(paths) {
 		out = slices.Concat(out[:start], []byte(to), out[start+len(from):])
 	}
-	return out, nil
+	return format.Source(out)
 }
 
 // inModule reports whether the string literal lit, quotes included, holds the
