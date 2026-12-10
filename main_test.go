@@ -21,6 +21,41 @@ func TestRename(t *testing.T) {
 		assert.Equal(t, []string{"go.mod"}, changed)
 		assert.Equal(t, "module example.com/new\n\ngo 1.27.0\n", readFile(t, dir, "go.mod"))
 	})
+
+	t.Run("imports of the module's packages name the new path", func(t *testing.T) {
+		dir := writeModule(t, map[string]string{
+			"go.mod": "module example.com/old\n\ngo 1.27.0\n",
+			"main.go": `package main
+
+import (
+	"fmt"
+
+	"example.com/old/internal/greeting"
+)
+
+func main() { fmt.Println(greeting.Hello) }
+`,
+			"internal/greeting/greeting.go": `package greeting
+
+const Hello = "hello"
+`,
+		})
+
+		changed, err := rename(dir, "example.com/new")
+
+		require.NoError(t, err)
+		assert.Equal(t, []string{"go.mod", "main.go"}, changed)
+		assert.Equal(t, `package main
+
+import (
+	"fmt"
+
+	"example.com/new/internal/greeting"
+)
+
+func main() { fmt.Println(greeting.Hello) }
+`, readFile(t, dir, "main.go"))
+	})
 }
 
 // writeModule writes files, keyed by slash-separated path, into a new

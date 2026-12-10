@@ -1,4 +1,5 @@
-// Command rename-module changes the path of the Go module it is run in.
+// Command rename-module changes the path of the Go module it is run in: the
+// module line in go.mod and every import of the module's own packages.
 //
 //	go run ./cmd/rename-module example.com/new/path
 //
@@ -6,10 +7,17 @@
 package main
 
 import (
+	"bytes"
+	"encoding/json"
 	"flag"
 	"fmt"
+	"go/parser"
+	"go/token"
+	"io/fs"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"strings"
 )
 
 func main() {
@@ -32,12 +40,109 @@ func main() {
 }
 
 // rename makes to the path of the module rooted at dir and returns the files
-// it changed, as slash-separated paths relative to dir.
+// it changed, as slash-separated paths relative to dir. It writes nothing
+// unless every file can be rewritten.
 func rename(dir, to string) ([]string, error) {
+	from, err := modulePath(dir)
+	if err != nil {
+		return nil, err
+	}
+	rewritten, err := rewriteTree(dir, from, to)
+	if err != nil {
+		return nil, err
+	}
+
 	edit := exec.Command("go", "mod", "edit", "-module="+to) // #nosec G204 -- to is this program's own argument
 	edit.Dir = dir
 	if out, err := edit.CombinedOutput(); err != nil {
 		return nil, fmt.Errorf("setting the module path in go.mod: %w: %s", err, out)
 	}
-	return []string{"go.mod"}, nil
+	changed := []string{"go.mod"}
+	for _, file := range rewritten {
+		if err := os.WriteFile(filepath.Join(dir, filepath.FromSlash(file.name)), file.content, file.mode); err != nil {
+			return changed, fmt.Errorf("writing %s: %w", file.name, err)
+		}
+		changed = append(changed, file.name)
+	}
+	return changed, nil
+}
+
+// modulePath reads the module path from the go.mod in dir.
+func modulePath(dir string) (string, error) {
+	read := exec.Command("go", "mod", "edit", "-json")
+	read.Dir = dir
+	out, err := read.Output()
+	if err != nil {
+		return "", fmt.Errorf("reading go.mod in %s: %w", dir, err)
+	}
+	var mod struct{ Module struct{ Path string } }
+	if err := json.Unmarshal(out, &mod); err != nil {
+		return "", fmt.Errorf("reading go.mod in %s: %w", dir, err)
+	}
+	return mod.Module.Path, nil
+}
+
+// A file is one whose content the rename changes.
+type file struct {
+	name    string // slash-separated, relative to the module root
+	content []byte
+	mode    fs.FileMode
+}
+
+// rewriteTree returns, in walk order, the files under dir that name the
+// module from, with their content rewritten to name to.
+func rewriteTree(dir, from, to string) ([]file, error) {
+	var rewritten []file
+	err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() || filepath.Ext(path) != ".go" {
+			return nil
+		}
+		name, err := filepath.Rel(dir, path)
+		if err != nil {
+			return err
+		}
+		name = filepath.ToSlash(name)
+		src, err := os.ReadFile(path) // #nosec G304 G122 -- a file of the module this program was pointed at
+		if err != nil {
+			return err
+		}
+		out, err := rewriteGo(src, from, to)
+		if err != nil {
+			return fmt.Errorf("rewriting %s: %w", name, err)
+		}
+		if bytes.Equal(out, src) {
+			return nil
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		rewritten = append(rewritten, file{name: name, content: out, mode: info.Mode().Perm()})
+		return nil
+	})
+	return rewritten, err
+}
+
+// rewriteGo returns the Go source src with its imports of the module from
+// naming to instead.
+func rewriteGo(src []byte, from, to string) ([]byte, error) {
+	fset := token.NewFileSet()
+	parsed, err := parser.ParseFile(fset, "", src, parser.ImportsOnly)
+	if err != nil {
+		return nil, err
+	}
+	out := src
+	// Last first, so the offsets of the literals before it still hold.
+	for i := len(parsed.Imports) - 1; i >= 0; i-- {
+		lit := parsed.Imports[i].Path
+		if !strings.HasPrefix(lit.Value[1:], from) {
+			continue
+		}
+		start := fset.Position(lit.Pos()).Offset + 1
+		out = []byte(string(out[:start]) + to + string(out[start+len(from):]))
+	}
+	return out, nil
 }
