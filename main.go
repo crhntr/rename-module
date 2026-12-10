@@ -100,7 +100,16 @@ func rewriteTree(dir, from, to string) ([]file, error) {
 		if err != nil {
 			return err
 		}
-		if entry.IsDir() || filepath.Ext(path) != ".go" {
+		if entry.IsDir() {
+			return nil
+		}
+		var rewrite func(src []byte, from, to string) ([]byte, error)
+		switch {
+		case filepath.Ext(path) == ".go":
+			rewrite = rewriteGo
+		case slices.Contains(sqlcConfigNames, entry.Name()):
+			rewrite = rewriteConfig
+		default:
 			return nil
 		}
 		name, err := filepath.Rel(dir, path)
@@ -112,7 +121,7 @@ func rewriteTree(dir, from, to string) ([]file, error) {
 		if err != nil {
 			return err
 		}
-		out, err := rewriteGo(src, from, to)
+		out, err := rewrite(src, from, to)
 		if err != nil {
 			return fmt.Errorf("rewriting %s: %w", name, err)
 		}
@@ -156,6 +165,16 @@ func rewriteGo(src []byte, from, to string) ([]byte, error) {
 		out = slices.Concat(out[:start], []byte(to), out[start+len(from):])
 	}
 	return format.Source(out)
+}
+
+// sqlcConfigNames are the file names sqlc reads its configuration from. Its
+// go_type overrides import the module's packages by path.
+var sqlcConfigNames = []string{"sqlc.yaml", "sqlc.yml", "sqlc.json"}
+
+// rewriteConfig returns the configuration file src with the module path from
+// replaced by to.
+func rewriteConfig(src []byte, from, to string) ([]byte, error) {
+	return bytes.ReplaceAll(src, []byte(from), []byte(to)), nil
 }
 
 // inModule reports whether the string literal lit, quotes included, holds the

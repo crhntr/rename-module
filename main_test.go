@@ -56,6 +56,37 @@ import (
 func main() { fmt.Println(greeting.Hello) }
 `, readFile(t, dir, "main.go"))
 	})
+
+	t.Run("sqlc's import overrides name the new path", func(t *testing.T) {
+		dir := writeModule(t, map[string]string{
+			"go.mod": "module example.com/old\n\ngo 1.27.0\n",
+			"internal/database/sqlc.yaml": `version: "2"
+sql:
+  - gen:
+      go:
+        overrides:
+          - column: deliverables.extracted
+            go_type:
+              import: example.com/old/internal/database
+              type: TermsRow
+`,
+		})
+
+		changed, err := rename(dir, "example.com/new")
+
+		require.NoError(t, err)
+		assert.Equal(t, []string{"go.mod", "internal/database/sqlc.yaml"}, changed)
+		assert.Equal(t, `version: "2"
+sql:
+  - gen:
+      go:
+        overrides:
+          - column: deliverables.extracted
+            go_type:
+              import: example.com/new/internal/database
+              type: TermsRow
+`, readFile(t, dir, "internal/database/sqlc.yaml"))
+	})
 }
 
 func TestRewriteGo(t *testing.T) {
