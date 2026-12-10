@@ -101,6 +101,9 @@ func rewriteTree(dir, from, to string) ([]file, error) {
 			return err
 		}
 		if entry.IsDir() {
+			if path != dir && outsideModule(path) {
+				return filepath.SkipDir
+			}
 			return nil
 		}
 		var rewrite func(src []byte, from, to string) ([]byte, error)
@@ -136,6 +139,18 @@ func rewriteTree(dir, from, to string) ([]file, error) {
 		return nil
 	})
 	return rewritten, err
+}
+
+// outsideModule reports whether the go command leaves the directory out of
+// the module's packages: a name starting with "." or "_", testdata, vendor,
+// or another module's root.
+func outsideModule(dir string) bool {
+	name := filepath.Base(dir)
+	if strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") || name == "testdata" || name == "vendor" {
+		return true
+	}
+	_, err := os.Stat(filepath.Join(dir, "go.mod"))
+	return err == nil
 }
 
 // rewriteGo returns the Go source src with every string literal that holds

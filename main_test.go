@@ -87,6 +87,27 @@ sql:
               type: TermsRow
 `, readFile(t, dir, "internal/database/sqlc.yaml"))
 	})
+
+	t.Run("files the go command does not count as the module's are left alone", func(t *testing.T) {
+		const stray = `package stray
+
+import "example.com/old/internal/greeting"
+`
+		dir := writeModule(t, map[string]string{
+			"go.mod":                              "module example.com/old\n\ngo 1.27.0\n",
+			".claude/worktrees/topic/stray.go":    stray,
+			"_attic/stray.go":                     stray,
+			"internal/greeting/testdata/stray.go": stray,
+			"vendor/example.com/dep/stray.go":     stray,
+			"tools/go.mod":                        "module example.com/tools\n\ngo 1.27.0\n",
+			"tools/stray.go":                      stray,
+		})
+
+		changed, err := rename(dir, "example.com/new")
+
+		require.NoError(t, err)
+		assert.Equal(t, []string{"go.mod"}, changed)
+	})
 }
 
 func TestRewriteGo(t *testing.T) {
