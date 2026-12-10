@@ -3,11 +3,65 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func TestRun(t *testing.T) {
+	for _, tt := range []struct {
+		name       string
+		args       []string // after -C and the module's directory
+		wantStatus int
+		wantStdout string
+		wantStderr string // a part of it
+	}{
+		{
+			name:       "a rename",
+			args:       []string{"example.com/new"},
+			wantStatus: 0,
+			wantStdout: "rename-module: the module is now example.com/new (1 files changed)\n",
+		},
+		{
+			name:       "a refused rename",
+			args:       []string{"example.com/old"},
+			wantStatus: 1,
+			wantStderr: "rename-module: the module is already example.com/old\n",
+		},
+		{
+			name:       "no new path",
+			wantStatus: 2,
+			wantStderr: "usage: rename-module [-C dir] new/module/path\n",
+		},
+		{
+			name:       "a request for help",
+			args:       []string{"-h"},
+			wantStatus: 0,
+			wantStderr: "usage: rename-module [-C dir] new/module/path\n",
+		},
+		{
+			name:       "an unknown flag",
+			args:       []string{"-force", "example.com/new"},
+			wantStatus: 2,
+			wantStderr: "usage: rename-module [-C dir] new/module/path\n",
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := writeModule(t, map[string]string{
+				"go.mod": "module example.com/old\n\ngo 1.27.0\n",
+			})
+			var stdout, stderr strings.Builder
+
+			status := run(append([]string{"-C", dir}, tt.args...), &stdout, &stderr)
+
+			assert.Equal(t, tt.wantStatus, status)
+			assert.Equal(t, tt.wantStdout, stdout.String())
+			assert.Contains(t, stderr.String(), tt.wantStderr)
+		})
+	}
+}
 
 func TestRename(t *testing.T) {
 	t.Run("go.mod names the new path", func(t *testing.T) {

@@ -22,6 +22,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"go/ast"
@@ -38,22 +39,36 @@ import (
 )
 
 func main() {
-	dir := flag.String("C", ".", "the module's root directory")
-	flag.Usage = func() {
-		fmt.Fprintln(flag.CommandLine.Output(), "usage: rename-module [-C dir] new/module/path")
-		flag.PrintDefaults()
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+}
+
+// run is the command: it renames the module as args say, reports on stdout
+// and stderr, and returns the exit status (2 for a mistake in args).
+func run(args []string, stdout, stderr io.Writer) int {
+	flags := flag.NewFlagSet("rename-module", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	dir := flags.String("C", ".", "the module's root directory")
+	flags.Usage = func() {
+		fmt.Fprintln(stderr, "usage: rename-module [-C dir] new/module/path")
+		flags.PrintDefaults()
 	}
-	flag.Parse()
-	if flag.NArg() != 1 {
-		flag.Usage()
-		os.Exit(2)
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
 	}
-	changed, err := rename(*dir, flag.Arg(0))
+	if flags.NArg() != 1 {
+		flags.Usage()
+		return 2
+	}
+	changed, err := rename(*dir, flags.Arg(0))
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "rename-module:", err)
-		os.Exit(1)
+		fmt.Fprintln(stderr, "rename-module:", err)
+		return 1
 	}
-	fmt.Printf("rename-module: the module is now %s (%d files changed)\n", flag.Arg(0), len(changed))
+	fmt.Fprintf(stdout, "rename-module: the module is now %s (%d files changed)\n", flags.Arg(0), len(changed))
+	return 0
 }
 
 // rename makes to the path of the module rooted at dir and returns the files
