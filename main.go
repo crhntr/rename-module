@@ -1,9 +1,22 @@
-// Command rename-module changes the path of the Go module it is run in: the
-// module line in go.mod and every import of the module's own packages.
+// Command rename-module changes the path of a Go module:
 //
-//	go run ./cmd/rename-module example.com/new/path
+//	rename-module [-C dir] new/module/path
 //
-// Run it at the module root, or name the root with -C.
+// Run it at the module's root, or name the root with -C. It rewrites
+//
+//   - the module line in go.mod,
+//   - every Go string literal that is the path of the module or of a package
+//     in it: the imports, and the package paths tests compare against,
+//   - the imports in sqlc's configuration (sqlc.yaml, sqlc.yml, sqlc.json).
+//
+// It leaves alone what the go command does not count as the module's
+// packages (directories named with a leading "." or "_", testdata, vendor,
+// nested modules), and comments, documentation and repository URLs. It
+// writes nothing unless the new path is a module path and every Go file
+// parses.
+//
+// It reads and edits go.mod with the go command, which must be on PATH.
+// Afterwards, regenerate any generated code and run the module's tests.
 package main
 
 import (
@@ -45,7 +58,7 @@ func main() {
 
 // rename makes to the path of the module rooted at dir and returns the files
 // it changed, as slash-separated paths relative to dir. It writes nothing
-// unless every file can be rewritten.
+// unless to is a module path and every Go file parses.
 func rename(dir, to string) ([]string, error) {
 	from, err := modulePath(dir)
 	if err != nil {
