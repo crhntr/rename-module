@@ -50,7 +50,7 @@ func TestRun(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := writeModule(t, map[string]string{
-				"go.mod": "module example.com/old\n\ngo 1.27.0\n",
+				"go.mod": "module example.com/old\n\ngo 1.25.0\n",
 			})
 			var stdout, stderr strings.Builder
 
@@ -66,19 +66,19 @@ func TestRun(t *testing.T) {
 func TestRename(t *testing.T) {
 	t.Run("go.mod names the new path", func(t *testing.T) {
 		dir := writeModule(t, map[string]string{
-			"go.mod": "module example.com/old\n\ngo 1.27.0\n",
+			"go.mod": "module example.com/old\n\ngo 1.25.0\n",
 		})
 
 		changed, err := rename(dir, "example.com/new")
 
 		require.NoError(t, err)
 		assert.Equal(t, []string{"go.mod"}, changed)
-		assert.Equal(t, "module example.com/new\n\ngo 1.27.0\n", readFile(t, dir, "go.mod"))
+		assert.Equal(t, "module example.com/new\n\ngo 1.25.0\n", readFile(t, dir, "go.mod"))
 	})
 
 	t.Run("imports of the module's packages name the new path", func(t *testing.T) {
 		dir := writeModule(t, map[string]string{
-			"go.mod": "module example.com/old\n\ngo 1.27.0\n",
+			"go.mod": "module example.com/old\n\ngo 1.25.0\n",
 			"main.go": `package main
 
 import (
@@ -113,7 +113,7 @@ func main() { fmt.Println(greeting.Hello) }
 
 	t.Run("sqlc's import overrides name the new path", func(t *testing.T) {
 		dir := writeModule(t, map[string]string{
-			"go.mod": "module example.com/old\n\ngo 1.27.0\n",
+			"go.mod": "module example.com/old\n\ngo 1.25.0\n",
 			"internal/database/sqlc.yaml": `version: "2"
 sql:
   - gen:
@@ -148,12 +148,12 @@ sql:
 import "example.com/old/internal/greeting"
 `
 		dir := writeModule(t, map[string]string{
-			"go.mod":                              "module example.com/old\n\ngo 1.27.0\n",
+			"go.mod":                              "module example.com/old\n\ngo 1.25.0\n",
 			".claude/worktrees/topic/stray.go":    stray,
 			"_attic/stray.go":                     stray,
 			"internal/greeting/testdata/stray.go": stray,
 			"vendor/example.com/dep/stray.go":     stray,
-			"tools/go.mod":                        "module example.com/tools\n\ngo 1.27.0\n",
+			"tools/go.mod":                        "module example.com/tools\n\ngo 1.25.0\n",
 			"tools/stray.go":                      stray,
 		})
 
@@ -196,7 +196,7 @@ func main() {}
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			files := map[string]string{
-				"go.mod":  "module example.com/old\n\ngo 1.27.0\n",
+				"go.mod":  "module example.com/old\n\ngo 1.25.0\n",
 				"main.go": importer,
 			}
 			for name, content := range tt.files {
