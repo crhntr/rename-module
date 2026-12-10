@@ -15,10 +15,11 @@ import (
 	"go/format"
 	"go/parser"
 	"go/token"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
-	"path/filepath"
+	"path"
 	"slices"
 	"strings"
 )
@@ -53,7 +54,14 @@ func rename(dir, to string) ([]string, error) {
 	if to == from {
 		return nil, fmt.Errorf("the module is already %s", from)
 	}
-	rewritten, err := rewriteTree(dir, from, to)
+	// A root keeps every read and write inside the module, whatever links
+	// the tree holds.
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer closeAndIgnoreError(root)
+	rewritten, err := rewriteTree(root, from, to)
 	if err != nil {
 		return nil, err
 	}
@@ -65,12 +73,16 @@ func rename(dir, to string) ([]string, error) {
 	}
 	changed := []string{"go.mod"}
 	for _, file := range rewritten {
-		if err := os.WriteFile(filepath.Join(dir, filepath.FromSlash(file.name)), file.content, file.mode); err != nil {
+		if err := root.WriteFile(file.name, file.content, file.mode); err != nil {
 			return changed, fmt.Errorf("writing %s: %w", file.name, err)
 		}
 		changed = append(changed, file.name)
 	}
 	return changed, nil
+}
+
+func closeAndIgnoreError(c io.Closer) {
+	_ = c.Close()
 }
 
 // modulePath reads the module path from the go.mod in dir.
@@ -95,35 +107,30 @@ type file struct {
 	mode    fs.FileMode
 }
 
-// rewriteTree returns, in walk order, the files under dir that name the
-// module from, with their content rewritten to name to.
-func rewriteTree(dir, from, to string) ([]file, error) {
+// rewriteTree returns, in walk order, the files of the module at root that
+// name the module from, with their content rewritten to name to.
+func rewriteTree(root *os.Root, from, to string) ([]file, error) {
 	var rewritten []file
-	err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+	err := fs.WalkDir(root.FS(), ".", func(name string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		if entry.IsDir() {
-			if path != dir && outsideModule(path) {
-				return filepath.SkipDir
+			if name != "." && outsideModule(root, name) {
+				return fs.SkipDir
 			}
 			return nil
 		}
 		var rewrite func(src []byte, from, to string) ([]byte, error)
 		switch {
-		case filepath.Ext(path) == ".go":
+		case path.Ext(name) == ".go":
 			rewrite = rewriteGo
 		case slices.Contains(sqlcConfigNames, entry.Name()):
 			rewrite = rewriteConfig
 		default:
 			return nil
 		}
-		name, err := filepath.Rel(dir, path)
-		if err != nil {
-			return err
-		}
-		name = filepath.ToSlash(name)
-		src, err := os.ReadFile(path) // #nosec G304 G122 -- a file of the module this program was pointed at
+		src, err := root.ReadFile(name)
 		if err != nil {
 			return err
 		}
@@ -144,15 +151,15 @@ func rewriteTree(dir, from, to string) ([]file, error) {
 	return rewritten, err
 }
 
-// outsideModule reports whether the go command leaves the directory out of
-// the module's packages: a name starting with "." or "_", testdata, vendor,
-// or another module's root.
-func outsideModule(dir string) bool {
-	name := filepath.Base(dir)
+// outsideModule reports whether the go command leaves the directory dir of
+// root out of the module's packages: a name starting with "." or "_",
+// testdata, vendor, or another module's root.
+func outsideModule(root *os.Root, dir string) bool {
+	name := path.Base(dir)
 	if strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") || name == "testdata" || name == "vendor" {
 		return true
 	}
-	_, err := os.Stat(filepath.Join(dir, "go.mod"))
+	_, err := root.Stat(path.Join(dir, "go.mod"))
 	return err == nil
 }
 
