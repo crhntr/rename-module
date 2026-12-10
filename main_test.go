@@ -110,6 +110,57 @@ import "example.com/old/internal/greeting"
 	})
 }
 
+func TestRename_refusals(t *testing.T) {
+	const importer = `package main
+
+import _ "example.com/old/internal/greeting"
+
+func main() {}
+`
+	for _, tt := range []struct {
+		name    string
+		to      string
+		files   map[string]string
+		wantErr string
+	}{
+		{
+			name:    "the path the module already has",
+			to:      "example.com/old",
+			wantErr: "already example.com/old",
+		},
+		{
+			name:    "a path that is not a module path",
+			to:      "example.com/has space",
+			wantErr: "malformed import path",
+		},
+		{
+			name:    "a Go file that does not parse",
+			to:      "example.com/new",
+			files:   map[string]string{"internal/broken/broken.go": "package broken\n\nfunc {\n"},
+			wantErr: "internal/broken/broken.go",
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			files := map[string]string{
+				"go.mod":  "module example.com/old\n\ngo 1.27.0\n",
+				"main.go": importer,
+			}
+			for name, content := range tt.files {
+				files[name] = content
+			}
+			dir := writeModule(t, files)
+
+			changed, err := rename(dir, tt.to)
+
+			require.ErrorContains(t, err, tt.wantErr)
+			assert.Empty(t, changed)
+			for name, content := range files {
+				assert.Equal(t, content, readFile(t, dir, name), name)
+			}
+		})
+	}
+}
+
 func TestRewriteGo(t *testing.T) {
 	for _, tt := range []struct {
 		name string

@@ -50,6 +50,9 @@ func rename(dir, to string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	if to == from {
+		return nil, fmt.Errorf("the module is already %s", from)
+	}
 	rewritten, err := rewriteTree(dir, from, to)
 	if err != nil {
 		return nil, err
